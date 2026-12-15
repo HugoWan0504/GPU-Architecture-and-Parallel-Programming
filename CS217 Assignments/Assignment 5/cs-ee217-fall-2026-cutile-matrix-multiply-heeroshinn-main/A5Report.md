@@ -1,22 +1,6 @@
-CS217 Assignment 5
-Tile-Based Matrix Multiplication with cuTile
+# CS217 A5 · Report answers
 
-## Environment and correctness
-I ran the experiments in Google Colab Pro on an NVIDIA A100-SXM4-40GB
-with driver 580.82.07, Python 3.13.18, and system CUDA 13.0. I used an
-A5 virtual environment with cuda-tile[tileiras]>=1.8, cupy-cuda13x,
-and numpy. The TileIR compiler came from the Python dependencies.
-The exact installed wheel versions were not recorded in these results.
-
-From the A5 directory, using the A5 virtual environment's Python:
-
-```bash
-python main.py 128
-python main.py 120 201 250
-python main.py
-python main.py 128 --block-m 32 --block-n 64 --block-k 16
-TILEMM_NO_GUARD=1 compute-sanitizer python main.py 33 17 65
-```
+## Validation
 
 The four regular tests passed for 16,384, 30,000, 1,000,000, and
 16,384 output elements, respectively. The rectangular case exercises
@@ -30,17 +14,12 @@ default 16 x 16 x 16 tiling. For each N below I ran ./sgemm-tiled N
 from A3 and python main.py N from A5. The A5 default was 64 x 64 x 32.
 All four sizes passed verification with both implementations.
 
-| Matrix size | A3 CUDA (ms) | A5 cuTile (ms) | A3 / A5 | Faster |
+| Matrix dimension | A3 CUDA (ms) | A5 cuTile (ms) | A3 / A5 | Faster in this run |
 | --- | --- | --- | --- | --- |
 | 512 | 0.231 | 0.1362 | 1.70 | cuTile, 1.70x |
 | 1024 | 0.700 | 0.7916 | 0.88 | CUDA, 1.13x |
 | 2048 | 3.913 | 4.4831 | 0.87 | CUDA, 1.15x |
 | 4096 | 34.931 | 30.2182 | 1.16 | cuTile, 1.16x |
-
-![Q1 kernel timing on the Colab A100](plots/q1_kernel_time.png)
- I plotted the two time columns
-against N with Matplotlib, using a base-2 log x-axis, a log y-axis,
-a marker at each measured size, and time in milliseconds.
 
 A3 measures elapsed time around one basicSgemm call and
 cudaDeviceSynchronize(). I multiplied the reported seconds by 1,000.
@@ -151,11 +130,3 @@ compiler, and a path with spaces that needed quoting. I used the
 rectangular test and Compute Sanitizer to exercise edge handling.
 I would still choose CUDA when I need direct control of thread
 mapping, the shared-memory layout, or where synchronization occurs.
-
-## Reproducibility
-The report contains the benchmark commands, raw tile-sweep readings,
-Q1 plot data, and calculation methods. The Q1 plot can be regenerated
-from the Q1 table. The Colab notebook cells can also serve as the
-runnable record for the benchmark loops, plot, and opcode counting.
-Keep the plot under plots/ and leave temporary binaries, compiler
-dumps, and SASS files out of the repo.
