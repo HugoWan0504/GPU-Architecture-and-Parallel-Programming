@@ -19,25 +19,63 @@ struct Particle {
     int id;
 };
 
-__global__ void compute_accelerations(const Particle* particles, double* acc, int n, double G,
-                                      double eps) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) {
-        acc[3 * i + 0] = 0.0;
-        acc[3 * i + 1] = 0.0;
-        acc[3 * i + 2] = 0.0;
-        for (int j = 0; j < n; j++) {
-            if (j != i) {
-                double dx = particles[j].pos[0] - particles[i].pos[0];
-                double dy = particles[j].pos[1] - particles[i].pos[1];
-                double dz = particles[j].pos[2] - particles[i].pos[2];
+__global__ void compute_accelerations(const Particle* particles, double* acc,
+                                      int n, double G, double eps) {
+    __shared__ double source_x[THREADS_PER_BLOCK];
+    __shared__ double source_y[THREADS_PER_BLOCK];
+    __shared__ double source_z[THREADS_PER_BLOCK];
+    __shared__ double source_mass[THREADS_PER_BLOCK];
+
+    const int lane = threadIdx.x;
+    const int i = blockIdx.x * blockDim.x + lane;
+    const bool active = i < n;
+
+    double target_x = 0.0, target_y = 0.0, target_z = 0.0;
+    if (active) {
+        target_x = particles[i].pos[0];
+        target_y = particles[i].pos[1];
+        target_z = particles[i].pos[2];
+    }
+
+    double ax = 0.0, ay = 0.0, az = 0.0;
+
+    for (int base = 0; base < n; base += THREADS_PER_BLOCK) {
+        const int remaining = n - base;
+        const int tile_count = remaining < THREADS_PER_BLOCK
+                             ? remaining : THREADS_PER_BLOCK;
+
+        if (lane < tile_count) {
+            const Particle& particle = particles[base + lane];
+            source_x[lane] = particle.pos[0];
+            source_y[lane] = particle.pos[1];
+            source_z[lane] = particle.pos[2];
+            source_mass[lane] = particle.mass;
+        }
+        __syncthreads();
+
+        if (active) {
+            for (int offset = 0; offset < tile_count; ++offset) {
+                if (base + offset == i) {
+                    continue;
+                }
+
+                double dx = source_x[offset] - target_x;
+                double dy = source_y[offset] - target_y;
+                double dz = source_z[offset] - target_z;
                 double dist2 = dx * dx + dy * dy + dz * dz + eps * eps;
                 double dist3 = pow(dist2, 1.5);
-                acc[3 * i + 0] += G * particles[j].mass * dx / dist3;
-                acc[3 * i + 1] += G * particles[j].mass * dy / dist3;
-                acc[3 * i + 2] += G * particles[j].mass * dz / dist3;
+                ax += G * source_mass[offset] * dx / dist3;
+                ay += G * source_mass[offset] * dy / dist3;
+                az += G * source_mass[offset] * dz / dist3;
             }
         }
+        __syncthreads();
+    }
+
+    if (active) {
+        acc[3 * i + 0] = ax;
+        acc[3 * i + 1] = ay;
+        acc[3 * i + 2] = az;
     }
 }
 
