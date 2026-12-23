@@ -80,19 +80,57 @@ __global__ void compute_accelerations(const Particle* particles, double* acc,
 }
 
 __global__ void compute_potential(Particle* particles, int n, double G, double eps) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) {
-        particles[i].potential = 0.0;
-        for (int j = 0; j < n; j++) {
-            if (j != i) {
-                double dx = particles[j].pos[0] - particles[i].pos[0];
-                double dy = particles[j].pos[1] - particles[i].pos[1];
-                double dz = particles[j].pos[2] - particles[i].pos[2];
+    __shared__ double source_x[THREADS_PER_BLOCK];
+    __shared__ double source_y[THREADS_PER_BLOCK];
+    __shared__ double source_z[THREADS_PER_BLOCK];
+    __shared__ double source_mass[THREADS_PER_BLOCK];
+
+    const int lane = threadIdx.x;
+    const int i = blockIdx.x * blockDim.x + lane;
+    const bool active = i < n;
+
+    double target_x = 0.0, target_y = 0.0, target_z = 0.0;
+    double target_mass = 0.0;
+    if (active) {
+        target_x = particles[i].pos[0];
+        target_y = particles[i].pos[1];
+        target_z = particles[i].pos[2];
+        target_mass = particles[i].mass;
+    }
+
+    double potential = 0.0;
+    for (int base = 0; base < n; base += THREADS_PER_BLOCK) {
+        const int remaining = n - base;
+        const int count = remaining < THREADS_PER_BLOCK
+                        ? remaining : THREADS_PER_BLOCK;
+
+        if (lane < count) {
+            const Particle& source = particles[base + lane];
+            source_x[lane] = source.pos[0];
+            source_y[lane] = source.pos[1];
+            source_z[lane] = source.pos[2];
+            source_mass[lane] = source.mass;
+        }
+        __syncthreads();
+
+        if (active) {
+            for (int offset = 0; offset < count; ++offset) {
+                if (base + offset == i) {
+                    continue;
+                }
+                double dx = source_x[offset] - target_x;
+                double dy = source_y[offset] - target_y;
+                double dz = source_z[offset] - target_z;
                 double dist2 = dx * dx + dy * dy + dz * dz + eps * eps;
                 double dist = pow(dist2, 0.5);
-                particles[i].potential += -G * particles[i].mass * particles[j].mass / dist;
+                potential += -G * target_mass * source_mass[offset] / dist;
             }
         }
+        __syncthreads();
+    }
+
+    if (active) {
+        particles[i].potential = potential;
     }
 }
 
