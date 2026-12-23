@@ -10,8 +10,11 @@ Times are medians of three runs of `simulate()`.
 
 ### Opt1 — Tile acceleration inputs in shared memory
 
-- **Evidence:** In the baseline Nsight Systems profile,
-  `compute_accelerations` accounted for 57.6% of GPU kernel time.
+- **Evidence:** In the baseline Nsight Systems CUDA GPU Kernel Summary,
+  `compute_accelerations` accounted for **57.6% of GPU kernel time**.
+  Its share was `495,323,522 / (495,323,522 + 364,958,750 + 2,432) × 100`,
+  using the total nanoseconds for acceleration, potential, and preflight.
+  The full profiled `simulate()` call took 894.128 ms.
 - **Change:** In `nbody/src/nbody.cu`, each block now loads a tile of
   source positions and masses into shared memory for reuse by its
   target threads. The force formula and interaction order are preserved.
