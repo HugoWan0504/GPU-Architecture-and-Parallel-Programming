@@ -122,7 +122,7 @@ __global__ void compute_potential(Particle* particles, int n, double G, double e
                 double dy = source_y[offset] - target_y;
                 double dz = source_z[offset] - target_z;
                 double dist2 = dx * dx + dy * dy + dz * dz + eps * eps;
-                double dist = pow(dist2, 0.5);
+                double dist = sqrt(dist2);
                 potential += -G * target_mass * source_mass[offset] / dist;
             }
         }

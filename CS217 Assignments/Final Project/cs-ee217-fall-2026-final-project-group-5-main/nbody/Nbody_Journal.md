@@ -1,17 +1,18 @@
 # N-body Optimization Journal
 
-**Benchmark:** Colab A100-SXM4-40GB · 16,384 bodies · 20 steps · seed 1
+**Benchmark:** Colab A100-SXM4 · 16,384 bodies · 20 steps · seed 1
 
 Times are unprofiled `simulate()` measurements. Speedup is relative to
 the baseline median. Kernel share comes from the preceding version’s
-Nsight Systems GPU Kernel Summary.
+Nsight Systems GPU Kernel Summary on the same GPU model.
 
-| Version | Three runs (ms) | Median (ms) | Speedup vs. baseline | Target kernel | GPU kernel share before change |
-| --- | --- | ---: | ---: | --- | ---: |
-| Baseline | 941.226, 888.225, 888.319 | 888.319 | 1.000× | — | — |
-| Opt1 | 741.224, 736.464, 737.159 | 737.159 | 1.205× | `compute_accelerations` | 57.6% |
-| Opt2 | 649.740, 643.663, 645.375 | 645.375 | 1.376× | `compute_potential` | 51.7% |
-| Opt3 | 462.190, 450.202, 450.316 | 450.316 | 1.973× | `compute_accelerations` | 55.9% |
+| Version | GPU | Three runs (ms) | Median (ms) | Speedup vs. baseline | Target kernel | GPU kernel share before change |
+| --- | --- | --- | ---: | ---: | --- | ---: |
+| Baseline | 40GB | 941.226, 888.225, 888.319 | 888.319 | 1.000× | — | — |
+| Opt1 | 40GB | 741.224, 736.464, 737.159 | 737.159 | 1.205× | `compute_accelerations` | 57.6% |
+| Opt2 | 40GB | 649.740, 643.663, 645.375 | 645.375 | 1.376× | `compute_potential` | 51.7% |
+| Opt3 | 40GB | 462.190, 450.202, 450.316 | 450.316 | 1.973× | `compute_accelerations` | 55.9% |
+| Opt4 | 80GB | 271.854, 260.114, 260.091 | 260.114 | 3.415× (cross-model) | `compute_potential` | 64.8% |
 
 **Correctness.** Every timed run passed against the supplied golden output.
 The 1,025-body check also passed with zero reported error for Opt1 against
@@ -32,13 +33,21 @@ accumulates its potential locally and writes it once. Profiled potential
 time fell from 370.901 to 266.590 ms (28.1%).
 Median simulation time fell **12.5%** from Opt1.
 
-## Opt3 — Simplify the distance calculation
+## Opt3 — Simplify the acceleration distance calculation
 
 Replaced `pow(dist2, 1.5)` with `dist2 * sqrt(dist2)` in the acceleration
 kernel’s inner loop, keeping double precision.
-Median simulation time fell **30.2%** from Opt2.
+Median simulation time fell **30.2%** from Opt2 on the 40GB A100.
 
-The reusable scripts reproduced Opt3 on an A100-SXM4-80GB at **450.868 ms**
+The reusable scripts reproduced Opt3 on the 80GB A100 at **450.868 ms**
 median, with zero reported error across all three runs. The preceding
-Opt2 profile on that GPU attributed **56.0%** of kernel time to
+Opt2 trace on that GPU attributed 56.0% of GPU kernel time to
 `compute_accelerations`.
+
+## Opt4 — Simplify the potential distance calculation
+
+Replaced `pow(dist2, 0.5)` with `sqrt(dist2)` in the potential kernel’s
+inner loop. That kernel took 284.744 ms in the preceding Opt3 trace.
+On the 80GB A100, median simulation time fell from 450.868 to 260.114 ms,
+a **42.3% reduction (1.733× speedup)** from Opt3. All three runs passed
+with zero reported error.
