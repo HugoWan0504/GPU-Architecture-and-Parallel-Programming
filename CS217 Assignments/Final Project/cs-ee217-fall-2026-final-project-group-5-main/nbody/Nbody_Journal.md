@@ -15,6 +15,7 @@ Nsight Systems GPU Kernel Summary on the same GPU model.
 | Opt4 | 80GB | 271.854, 260.114, 260.091 | 260.114 | 3.415× (cross-model) | `compute_potential` | 64.8% |
 | Opt5 | 80GB | 209.331, 200.876, 200.332 | 200.876 | 4.422× (cross-model) | `compute_accelerations` | 64.4% |
 | Opt6 | 80GB | 206.713, 196.603, 197.313 | 197.313 | 4.502× (cross-model) | `compute_accelerations` | 51.8% |
+| Opt7 | 80GB | 142.204, 134.298, 134.341 | 134.341 | 6.612× (cross-model) | `compute_accelerations` + `compute_potential` | 100.0% |
 
 **Correctness.** Every timed run passed against the supplied golden output.
 The 1,025-body check also passed with zero reported error for Opt1 against
@@ -70,3 +71,15 @@ On the 80GB A100, median simulation time fell from 200.876 to
 197.313 ms, a **1.8% reduction (1.018× speedup)** from Opt5.
 All three runs passed with zero reported error.
 
+## Opt7 — Fuse acceleration and potential across timesteps
+
+Fused the two pairwise kernels when they use the same particle positions.
+After each intermediate position update, one pass computes both the
+completed step’s potential energy and the next step’s acceleration.
+The fused kernel shares the particle tile, coordinate differences,
+and square root. For 20 steps, this reduces the full-size pairwise
+passes from 40 to 21, including the initial acceleration-only pass
+and the final potential-only pass.
+On the 80GB A100, median simulation time fell from 197.313 to
+134.341 ms, a **31.9% reduction (1.469× speedup)** from Opt6.
+All three runs passed against the golden output with zero reported error.
