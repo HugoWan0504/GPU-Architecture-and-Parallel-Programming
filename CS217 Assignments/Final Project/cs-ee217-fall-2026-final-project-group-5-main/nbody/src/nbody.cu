@@ -63,7 +63,7 @@ __global__ void compute_accelerations(const Particle* particles, double* acc,
                 double dy = source_y[offset] - target_y;
                 double dz = source_z[offset] - target_z;
                 double dist2 = dx * dx + dy * dy + dz * dz + eps * eps;
-                double dist3 = pow(dist2, 1.5);
+                double dist3 = dist2 * sqrt(dist2);
                 ax += G * source_mass[offset] * dx / dist3;
                 ay += G * source_mass[offset] * dy / dist3;
                 az += G * source_mass[offset] * dz / dist3;

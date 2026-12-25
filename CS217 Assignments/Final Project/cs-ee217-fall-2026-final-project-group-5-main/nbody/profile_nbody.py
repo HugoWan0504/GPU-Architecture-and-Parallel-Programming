@@ -1,0 +1,77 @@
+"""Profile one N-body version and save the results for benchmark_nbody.py."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parent
+SOURCE = Path("src/nbody.cu")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("version")
+    parser.add_argument("median_ms", type=float, help="Unprofiled median")
+    parser.add_argument("output", type=Path, help="Profile metadata JSON path")
+    parser.add_argument("--source-ref", help="Profile src/nbody.cu from this Git ref")
+    args = parser.parse_args()
+
+    gpu = subprocess.check_output(
+        ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], text=True
+    ).strip()
+    print(f"Profiling {args.version} on {gpu}", flush=True)
+
+    with TemporaryDirectory(prefix="nbody-profile-") as tmp:
+        work = Path(tmp)
+        build = ROOT
+        if args.source_ref:
+            build = work / "build-copy"
+            build.mkdir()
+            shutil.copy2(ROOT / "Makefile", build)
+            for folder in ("src", "harness"):
+                shutil.copytree(ROOT / folder, build / folder)
+            source = subprocess.check_output(
+                ["git", "show", f"{args.source_ref}:./{SOURCE}"], cwd=ROOT
+            )
+            (build / SOURCE).write_bytes(source)
+
+        source_hash = hashlib.sha256((build / SOURCE).read_bytes()).hexdigest()
+        subprocess.run(["make"], cwd=build, check=True)
+        trace = work / "profile"
+        subprocess.run(
+            ["nsys", "profile", "--trace=cuda", "--sample=none", "--cpuctxsw=none",
+             f"--output={trace}", "./bench", "--n", "16384", "--steps", "20",
+             "--seed", "1", "--output", str(work / "out.bin")],
+            cwd=build, check=True,
+        )
+        summary = subprocess.check_output(
+            ["nsys", "stats", "--report", "cuda_gpu_kern_sum", f"{trace}.nsys-rep"],
+            cwd=build, text=True,
+        )
+
+    print(summary, end="")
+    kernels = {
+        name: {"share": float(share), "total_ns": int(total.replace(",", ""))}
+        for share, total, name in re.findall(
+            r"^[ \t]*(\d+\.\d+)\s+([\d,]+)(?:\s+[\d,.]+){6}\s+(\w+)\(",
+            summary, re.MULTILINE,
+        )
+    }
+    if not kernels:
+        raise RuntimeError("Could not read kernel rows from the Nsight summary.")
+    largest = max(kernels, key=lambda name: kernels[name]["total_ns"])
+    data = {
+        "version": args.version, "median_ms": args.median_ms, "gpu": gpu,
+        "source_sha256": source_hash, "largest_kernel": largest, "kernels": kernels,
+    }
+    args.output.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    print(f"Largest kernel: {largest} ({kernels[largest]['share']:.1f}%)")
+    print(f"Profile metadata: {args.output}")
+
+
+if __name__ == "__main__":
+    main()
