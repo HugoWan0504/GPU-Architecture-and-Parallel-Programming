@@ -64,9 +64,10 @@ __global__ void compute_accelerations(const Particle* particles, double* acc,
                 double dz = source_z[offset] - target_z;
                 double dist2 = dx * dx + dy * dy + dz * dz + eps * eps;
                 double dist3 = dist2 * sqrt(dist2);
-                ax += G * source_mass[offset] * dx / dist3;
-                ay += G * source_mass[offset] * dy / dist3;
-                az += G * source_mass[offset] * dz / dist3;
+                const double inv_dist3 = 1.0 / dist3;
+                ax += G * source_mass[offset] * dx * inv_dist3;
+                ay += G * source_mass[offset] * dy * inv_dist3;
+                az += G * source_mass[offset] * dz * inv_dist3;
             }
         }
         __syncthreads();

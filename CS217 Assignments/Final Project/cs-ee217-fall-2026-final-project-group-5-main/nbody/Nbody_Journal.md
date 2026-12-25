@@ -13,6 +13,7 @@ Nsight Systems GPU Kernel Summary on the same GPU model.
 | Opt2 | 40GB | 649.740, 643.663, 645.375 | 645.375 | 1.376× | `compute_potential` | 51.7% |
 | Opt3 | 40GB | 462.190, 450.202, 450.316 | 450.316 | 1.973× | `compute_accelerations` | 55.9% |
 | Opt4 | 80GB | 271.854, 260.114, 260.091 | 260.114 | 3.415× (cross-model) | `compute_potential` | 64.8% |
+| Opt5 | 80GB | 209.331, 200.876, 200.332 | 200.876 | 4.422× (cross-model) | `compute_accelerations` | 64.4% |
 
 **Correctness.** Every timed run passed against the supplied golden output.
 The 1,025-body check also passed with zero reported error for Opt1 against
@@ -51,3 +52,11 @@ inner loop. That kernel took 284.744 ms in the preceding Opt3 trace.
 On the 80GB A100, median simulation time fell from 450.868 to 260.114 ms,
 a **42.3% reduction (1.733× speedup)** from Opt3. All three runs passed
 with zero reported error.
+
+## Opt5 — Reuse the reciprocal across acceleration components
+
+Computed `1.0 / dist3` once per interaction and reused it for the x, y,
+and z acceleration updates. In the preceding Opt4 trace,
+`compute_accelerations` took 171.548 ms. On the 80GB A100, median
+simulation time fell **22.8% (1.295× speedup)** from Opt4.
+
