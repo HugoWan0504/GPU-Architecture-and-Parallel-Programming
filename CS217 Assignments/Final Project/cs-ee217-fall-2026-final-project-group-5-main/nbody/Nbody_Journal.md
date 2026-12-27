@@ -16,6 +16,7 @@ Nsight Systems GPU Kernel Summary on the same GPU model.
 | Opt5 | 80GB | 209.331, 200.876, 200.332 | 200.876 | 4.422× (cross-model) | `compute_accelerations` | 64.4% |
 | Opt6 | 80GB | 206.713, 196.603, 197.313 | 197.313 | 4.502× (cross-model) | `compute_accelerations` | 51.8% |
 | Opt7 | 80GB | 142.204, 134.298, 134.341 | 134.341 | 6.612× (cross-model) | `compute_accelerations` + `compute_potential` | 100.0% |
+| Opt8 | 40GB | 132.654, 115.582, 115.950 | 115.950 | 7.661× | `compute_interactions` | 100.0% |
 
 **Correctness.** Every timed run passed against the supplied golden output.
 The 1,025-body check also passed with zero reported error for Opt1 against
@@ -83,3 +84,12 @@ and the final potential-only pass.
 On the 80GB A100, median simulation time fell from 197.313 to
 134.341 ms, a **31.9% reduction (1.469× speedup)** from Opt6.
 All three runs passed against the golden output with zero reported error.
+
+## Opt8 — Share one reciprocal distance in the fused kernel
+
+Computed `1.0 / sqrt(dist2)` once per particle pair. Potential energy
+uses the reciprocal directly, and acceleration uses its cube. This
+replaces two divisions with one reciprocal calculation and multiplications.
+
+Median simulation time was **115.950 ms**. All three runs passed against
+the golden output with zero reported error.

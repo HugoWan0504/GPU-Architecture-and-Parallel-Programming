@@ -66,12 +66,12 @@ __global__ void compute_interactions(Particle* particles, double* acc, int n,
                 double dy = source_y[offset] - target_y;
                 double dz = source_z[offset] - target_z;
                 double dist2 = dx * dx + dy * dy + dz * dz + eps * eps;
-                const double dist = sqrt(dist2);
+                const double inv_dist = 1.0 / sqrt(dist2);
                 if (need_potential) {
-                    potential += -G * target_mass * source_mass[offset] / dist;
+                    potential += -G * target_mass * source_mass[offset] * inv_dist;
                 }
                 if (need_acc) {
-                    const double inv_dist3 = 1.0 / (dist2 * dist);
+                    const double inv_dist3 = inv_dist * inv_dist * inv_dist;
                     const double force_scale = G * source_mass[offset] * inv_dist3;
                     ax += dx * force_scale;
                     ay += dy * force_scale;

@@ -49,7 +49,7 @@ def main():
             cwd=build, check=True,
         )
         summary = subprocess.check_output(
-            ["nsys", "stats", "--report", "cuda_gpu_kern_sum", f"{trace}.nsys-rep"],
+            ["nsys", "stats", "--report", "cuda_gpu_kern_sum,cuda_gpu_mem_time_sum,cuda_api_sum", f"{trace}.nsys-rep"],
             cwd=build, text=True,
         )
 
