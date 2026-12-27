@@ -94,18 +94,13 @@ __global__ void compute_interactions(Particle* particles, double* acc, int n,
 
 static void update_interactions(std::vector<Particle>& particles,
                                 std::vector<double>& acc, double G, double eps,
-                                bool need_acc, bool need_potential) {
+                                bool need_acc, bool need_potential,
+                                Particle* d_particles, double* d_acc) {
     const int n = static_cast<int>(particles.size());
     if (n == 0) {
         return;
     }
 
-    Particle* d_particles;
-    double* d_acc = nullptr;
-    CUDA_CHECK(cudaMalloc(&d_particles, n * sizeof(Particle)));
-    if (need_acc) {
-        CUDA_CHECK(cudaMalloc(&d_acc, 3 * n * sizeof(double)));
-    }
     CUDA_CHECK(cudaMemcpy(d_particles, particles.data(), n * sizeof(Particle),
                           cudaMemcpyHostToDevice));
 
@@ -117,13 +112,11 @@ static void update_interactions(std::vector<Particle>& particles,
     if (need_acc) {
         CUDA_CHECK(cudaMemcpy(acc.data(), d_acc, 3 * n * sizeof(double),
                               cudaMemcpyDeviceToHost));
-        CUDA_CHECK(cudaFree(d_acc));
     }
     if (need_potential) {
         CUDA_CHECK(cudaMemcpy(particles.data(), d_particles, n * sizeof(Particle),
                               cudaMemcpyDeviceToHost));
     }
-    CUDA_CHECK(cudaFree(d_particles));
 }
 
 static void sum_energy(const std::vector<Particle>& particles,
@@ -161,8 +154,12 @@ void simulate(const SimParams& p, const Body* in, Body* out, Energy* e) {
     }
 
     double kinetic = 0.0, potential = 0.0;
-    if (p.steps > 0) {
-        update_interactions(particles, acc, G, eps, true, false);
+    Particle* d_particles = nullptr;
+    double* d_acc = nullptr;
+    if (p.steps > 0 && n > 0) {
+        CUDA_CHECK(cudaMalloc(&d_particles, n * sizeof(Particle)));
+        CUDA_CHECK(cudaMalloc(&d_acc, 3 * n * sizeof(double)));
+        update_interactions(particles, acc, G, eps, true, false, d_particles, d_acc);
     }
     for (int step = 0; step < p.steps; step++) {
 
@@ -174,7 +171,8 @@ void simulate(const SimParams& p, const Body* in, Body* out, Energy* e) {
         }
 
         const bool has_next_step = step + 1 < p.steps;
-        update_interactions(particles, acc, G, eps, has_next_step, true);
+        update_interactions(particles, acc, G, eps, has_next_step, true,
+                            d_particles, d_acc);
         sum_energy(particles, &kinetic, &potential);
         fprintf(stderr, "step %d: kinetic %.9e potential %.9e total %.9e\n", step + 1, kinetic,
                 potential, kinetic + potential);
@@ -188,6 +186,10 @@ void simulate(const SimParams& p, const Body* in, Body* out, Energy* e) {
         out[i].vy = (float)particles[i].vel[1];
         out[i].vz = (float)particles[i].vel[2];
         out[i].mass = in[i].mass;
+    }
+    if (d_particles != nullptr) {
+        CUDA_CHECK(cudaFree(d_acc));
+        CUDA_CHECK(cudaFree(d_particles));
     }
     e->kinetic = kinetic;
     e->potential = potential;

@@ -17,6 +17,7 @@ Nsight Systems GPU Kernel Summary on the same GPU model.
 | Opt6 | 80GB | 206.713, 196.603, 197.313 | 197.313 | 4.502× (cross-model) | `compute_accelerations` | 51.8% |
 | Opt7 | 80GB | 142.204, 134.298, 134.341 | 134.341 | 6.612× (cross-model) | `compute_accelerations` + `compute_potential` | 100.0% |
 | Opt8 | 40GB | 132.654, 115.582, 115.950 | 115.950 | 7.661× | `compute_interactions` | 100.0% |
+| Opt9 | 40GB | 136.019, 112.442, 112.280 | 112.442 | 7.900× | Device buffer allocation | — |
 
 **Correctness.** Every timed run passed against the supplied golden output.
 The 1,025-body check also passed with zero reported error for Opt1 against
@@ -93,3 +94,16 @@ replaces two divisions with one reciprocal calculation and multiplications.
 
 Median simulation time was **115.950 ms**. All three runs passed against
 the golden output with zero reported error.
+
+## Opt9 — Reuse device buffers across timesteps
+
+Moved particle and acceleration buffer allocation into `simulate()`.
+The buffers are allocated once and reused across all timesteps.
+The interaction kernel and transfer schedule stay the same.
+
+On the 40GB A100, the observed median fell from 115.950 to 112.442 ms,
+a **3.0% reduction (1.031× speedup)** from Opt8. All three runs passed
+against the golden output with zero reported error.
+
+
+
