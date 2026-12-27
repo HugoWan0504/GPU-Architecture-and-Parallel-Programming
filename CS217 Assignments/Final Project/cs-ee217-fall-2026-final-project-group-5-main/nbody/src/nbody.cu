@@ -19,9 +19,9 @@ struct Particle {
     int id;
 };
 
+template <bool need_acc, bool need_potential>
 __global__ void compute_interactions(Particle* particles, double* acc, int n,
-                                     double G, double eps, bool need_acc,
-                                     bool need_potential) {
+                                     double G, double eps) {
     __shared__ double source_x[THREADS_PER_BLOCK];
     __shared__ double source_y[THREADS_PER_BLOCK];
     __shared__ double source_z[THREADS_PER_BLOCK];
@@ -67,10 +67,10 @@ __global__ void compute_interactions(Particle* particles, double* acc, int n,
                 double dz = source_z[offset] - target_z;
                 double dist2 = dx * dx + dy * dy + dz * dz + eps * eps;
                 const double inv_dist = 1.0 / sqrt(dist2);
-                if (need_potential) {
+                if constexpr (need_potential) {
                     potential += -G * target_mass * source_mass[offset] * inv_dist;
                 }
-                if (need_acc) {
+                if constexpr (need_acc) {
                     const double inv_dist3 = inv_dist * inv_dist * inv_dist;
                     const double force_scale = G * source_mass[offset] * inv_dist3;
                     ax += dx * force_scale;
@@ -105,8 +105,16 @@ static void update_interactions(std::vector<Particle>& particles,
                           cudaMemcpyHostToDevice));
 
     const int blocks = (n + THREADS_PER_BLOCK - 1) / THREADS_PER_BLOCK;
-    compute_interactions<<<blocks, THREADS_PER_BLOCK>>>(
-        d_particles, d_acc, n, G, eps, need_acc, need_potential);
+    if (need_acc && need_potential) {
+        compute_interactions<true, true><<<blocks, THREADS_PER_BLOCK>>>(
+            d_particles, d_acc, n, G, eps);
+    } else if (need_acc) {
+        compute_interactions<true, false><<<blocks, THREADS_PER_BLOCK>>>(
+            d_particles, d_acc, n, G, eps);
+    } else {
+        compute_interactions<false, true><<<blocks, THREADS_PER_BLOCK>>>(
+            d_particles, d_acc, n, G, eps);
+    }
     CUDA_CHECK(cudaGetLastError());
 
     if (need_acc) {
