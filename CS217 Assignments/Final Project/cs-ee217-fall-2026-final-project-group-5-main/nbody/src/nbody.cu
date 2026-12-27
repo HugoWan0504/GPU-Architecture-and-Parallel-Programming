@@ -9,7 +9,7 @@
 
 #include <cuda_runtime.h>
 
-#define THREADS_PER_BLOCK 256
+#define THREADS_PER_BLOCK 128
 
 struct Particle {
     double pos[3];

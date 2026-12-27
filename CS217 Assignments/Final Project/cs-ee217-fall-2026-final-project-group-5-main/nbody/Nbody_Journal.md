@@ -18,6 +18,7 @@ Nsight Systems GPU Kernel Summary on the same GPU model.
 | Opt7 | 80GB | 142.204, 134.298, 134.341 | 134.341 | 6.612× (cross-model) | `compute_accelerations` + `compute_potential` | 100.0% |
 | Opt8 | 40GB | 132.654, 115.582, 115.950 | 115.950 | 7.661× | `compute_interactions` | 100.0% |
 | Opt9 | 40GB | 136.019, 112.442, 112.280 | 112.442 | 7.900× | Device buffer allocation | — |
+| Opt10 | 40GB | 114.436, 111.956, 110.878 | 111.956 | 7.935× | `compute_interactions` | 100.0% |
 
 **Correctness.** Every timed run passed against the supplied golden output.
 The 1,025-body check also passed with zero reported error for Opt1 against
@@ -105,5 +106,17 @@ On the 40GB A100, the observed median fell from 115.950 to 112.442 ms,
 a **3.0% reduction (1.031× speedup)** from Opt8. All three runs passed
 against the golden output with zero reported error.
 
+Nsight Systems confirmed that cudaMalloc and cudaFree each fell 
+from 45 calls to 5, while the transfer count stayed at 66.
+The observed unprofiled median improved by 3.0% on the 40GB A100.
 
+## Opt10 — Tune the fused kernel’s block size
 
+Swept 256, 128, and 64 threads per block on the 40GB A100. Median times
+were 114.064, 111.426, and 112.458 ms, respectively. The 128-thread
+configuration had the lowest median in the sweep, 2.3% below the
+256-thread control.
+
+A separate 128-thread rerun measured 111.956 ms, 0.4% below the
+recorded Opt9 median. All timed runs passed against the golden
+output with zero reported error.
