@@ -2,11 +2,12 @@
 
 **Benchmark:** Colab A100-SXM4 · 16,384 bodies · 20 steps · seed 1
 
-Times are unprofiled `simulate()` measurements. Speedup is relative to
-the baseline median. Kernel share comes from the preceding version’s
-Nsight Systems GPU Kernel Summary on the same GPU model.
+Each row contains three unprofiled `simulate()` runs. Speedup is relative
+to the 40GB baseline. Ratios marked cross-model span two A100 variants.
+Prior GPU kernel share comes from the preceding version’s Nsight Systems
+trace on the indicated GPU model.
 
-| Version | GPU | Three runs (ms) | Median (ms) | Speedup vs. baseline | Target kernel | GPU kernel share before change |
+| Version | GPU | Three runs (ms) | Median (ms) | Speedup vs. baseline | Target | Prior GPU kernel share |
 | --- | --- | --- | ---: | ---: | --- | ---: |
 | Baseline | 40GB | 941.226, 888.225, 888.319 | 888.319 | 1.000× | — | — |
 | Opt1 | 40GB | 741.224, 736.464, 737.159 | 737.159 | 1.205× | `compute_accelerations` | 57.6% |
@@ -15,138 +16,93 @@ Nsight Systems GPU Kernel Summary on the same GPU model.
 | Opt4 | 80GB | 271.854, 260.114, 260.091 | 260.114 | 3.415× (cross-model) | `compute_potential` | 64.8% |
 | Opt5 | 80GB | 209.331, 200.876, 200.332 | 200.876 | 4.422× (cross-model) | `compute_accelerations` | 64.4% |
 | Opt6 | 80GB | 206.713, 196.603, 197.313 | 197.313 | 4.502× (cross-model) | `compute_accelerations` | 51.8% |
-| Opt7 | 80GB | 142.204, 134.298, 134.341 | 134.341 | 6.612× (cross-model) | `compute_accelerations` + `compute_potential` | 100.0% |
+| Opt7 | 80GB | 142.204, 134.298, 134.341 | 134.341 | 6.612× (cross-model) | Acceleration + potential | 100.0% |
 | Opt8 | 40GB | 132.654, 115.582, 115.950 | 115.950 | 7.661× | `compute_interactions` | 100.0% |
 | Opt9 | 40GB | 136.019, 112.442, 112.280 | 112.442 | 7.900× | Device buffer allocation | — |
 | Opt10 | 40GB | 114.436, 111.956, 110.878 | 111.956 | 7.935× | `compute_interactions` | 100.0% |
 | Opt11 | 40GB | 114.284, 102.842, 103.475 | 103.475 | 8.585× | `compute_interactions` | 100.0% |
 | Opt12 | 40GB | 105.731, 99.237, 99.973 | 99.973 | 8.886× | `compute_interactions` | 100.0% |
+| Opt13 (reverted) | 40GB | 124.416, 114.106, 106.979 | 114.106 | 7.785× | `compute_interactions` | 100.0% |
 
-**Correctness.** Every timed run passed against the supplied golden output.
-The 1,025-body check also passed with zero reported error for Opt1 against
+**Correctness.** Every timed run passed the supplied golden-output check.
+The 1,025-body case passed with zero reported error for Opt1 against
 Baseline and for Opt2 against Opt1.
 
-## Opt1 — Reuse source particles during acceleration
+## Optimization notes
 
-Each block loads source positions and masses into shared memory once per
-tile, so its threads can reuse those values while computing acceleration.
-The force formula and interaction order stay the same. Profiled
-acceleration time fell from 495.324 to 343.280 ms (30.7%).
-Median simulation time fell **17.0%** from Baseline.
+- **Opt1 · Tile acceleration.** Load each source tile’s positions and
+  masses into shared memory for reuse across target threads. Profiled
+  acceleration time fell from 495.324 to 343.280 ms (30.7%).
 
-## Opt2 — Extend tiling to potential energy
+- **Opt2 · Tile potential energy.** Reuse source tiles and accumulate
+  each thread’s potential locally before one final write. Profiled
+  potential time fell from 370.901 to 266.590 ms (28.1%).
 
-Applied the same source-particle reuse to `compute_potential`. Each thread
-accumulates its potential locally and writes it once. Profiled potential
-time fell from 370.901 to 266.590 ms (28.1%).
-Median simulation time fell **12.5%** from Opt1.
+- **Opt3 · Simplify the acceleration distance.** Replace
+  `pow(dist2, 1.5)` with `dist2 * sqrt(dist2)` in double precision.
+  The 80GB rerun passed all three checks and measured 450.868 ms
+  median, providing the same-model reference for Opt4.
 
-## Opt3 — Simplify the acceleration distance calculation
+- **Opt4 · Simplify the potential distance.** Replace `pow(dist2, 0.5)`
+  with `sqrt(dist2)`. The median improved 42.3% from the 80GB Opt3
+  rerun. Profiled potential time fell from 284.744 to 94.652 ms.
 
-Replaced `pow(dist2, 1.5)` with `dist2 * sqrt(dist2)` in the acceleration
-kernel’s inner loop, keeping double precision.
-Median simulation time fell **30.2%** from Opt2 on the 40GB A100.
+- **Opt5 · Reuse the reciprocal.** Compute `1.0 / dist3` once per pair
+  and multiply all three acceleration components by it. Profiled
+  acceleration time fell from 171.548 to 91.017 ms (46.9%).
 
-The reusable scripts reproduced Opt3 on the 80GB A100 at **450.868 ms**
-median, with zero reported error across all three runs. The preceding
-Opt2 trace on that GPU attributed 56.0% of GPU kernel time to
-`compute_accelerations`.
+- **Opt6 · Reuse the force scale.** Compute
+  `G * source_mass[offset] * inv_dist3` once per pair and reuse it
+  across the three components. Median time improved 1.8% from Opt5.
 
-## Opt4 — Simplify the potential distance calculation
+- **Opt7 · Fuse the two pairwise passes.** After each intermediate
+  position update, compute the completed step’s potential and the
+  next step’s acceleration together. The fused pass shares tile loads,
+  coordinate differences, and the square root. Over 20 steps, the
+  number of full-size pairwise passes fell from 40 to 21.
 
-Replaced `pow(dist2, 0.5)` with `sqrt(dist2)` in the potential kernel’s
-inner loop. That kernel took 284.744 ms in the preceding Opt3 trace.
-On the 80GB A100, median simulation time fell from 450.868 to 260.114 ms,
-a **42.3% reduction (1.733× speedup)** from Opt3. All three runs passed
-with zero reported error.
+- **Opt8 · Share one reciprocal distance.** Compute `1.0 / sqrt(dist2)`
+  once per pair. Potential uses it directly and acceleration uses
+  its cube. This replaces two divisions with one reciprocal and
+  multiplications.
 
-## Opt5 — Reuse the reciprocal across acceleration components
+- **Opt9 · Reuse device buffers.** Allocate particle and acceleration
+  buffers once per `simulate()` call. Nsight showed `cudaMalloc` and
+  `cudaFree` falling from 45 calls each to 5, with 66 transfers in
+  both traces. The observed median improved 3.0% from Opt8.
 
-Computed `1.0 / dist3` once per interaction and reused it for the x, y,
-and z acceleration updates. In the preceding Opt4 trace,
-`compute_accelerations` took 171.548 ms. On the 80GB A100, median
-simulation time fell **22.8% (1.295× speedup)** from Opt4.
+- **Opt10 · Tune block size.** Sweep 256, 128, and 64 threads per block.
+  Their medians were 114.064, 111.426, and 112.458 ms. The 128-thread
+  setting was fastest in the sweep. A separate rerun measured 111.956 ms.
 
-## Opt6 — Reuse the force scale across acceleration components
+- **Opt11 · Specialize kernel modes.** Use compile-time variants for
+  acceleration only, potential only, and both. The unprofiled median
+  improved 7.6%, while combined kernel time in the separate traces
+  rose from 97.881 to 108.073 ms.
 
-Computed `G * source_mass[offset] * inv_dist3` once per interaction
-and reused it for the x, y, and z acceleration updates. In the
-preceding Opt5 trace, `compute_accelerations` took 91.017 ms.
-On the 80GB A100, median simulation time fell from 200.876 to
-197.313 ms, a **1.8% reduction (1.018× speedup)** from Opt5.
-All three runs passed with zero reported error.
+- **Opt12 · Coalesce particle loads.** Store positions and masses in
+  contiguous field arrays and copy back only the potential array for
+  the energy sum. Combined interaction kernel time fell from 108.073
+  to 89.804 ms (16.9%). GPU transfer time fell from 4.455 to 1.601 ms
+  (64.1%) across the same 66 copies.
 
-## Opt7 — Fuse acceleration and potential across timesteps
+- **Opt13 · Unroll full source tiles (reverted).** Split full and
+  partial tiles and unroll the full-tile loop by four. All runs
+  passed, but the median rose 14.1% from Opt12. Restored Opt12
+  and rebuilt before continuing.
 
-Fused the two pairwise kernels when they use the same particle positions.
-After each intermediate position update, one pass computes both the
-completed step’s potential energy and the next step’s acceleration.
-The fused kernel shares the particle tile, coordinate differences,
-and square root. For 20 steps, this reduces the full-size pairwise
-passes from 40 to 21, including the initial acceleration-only pass
-and the final potential-only pass.
-On the 80GB A100, median simulation time fell from 197.313 to
-134.341 ms, a **31.9% reduction (1.469× speedup)** from Opt6.
-All three runs passed against the golden output with zero reported error.
+## Reproduce a comparison
 
-## Opt8 — Share one reciprocal distance in the fused kernel
-
-Computed `1.0 / sqrt(dist2)` once per particle pair. Potential energy
-uses the reciprocal directly, and acceleration uses its cube. This
-replaces two divisions with one reciprocal calculation and multiplications.
-
-Median simulation time was **115.950 ms**. All three runs passed against
-the golden output with zero reported error.
-
-## Opt9 — Reuse device buffers across timesteps
-
-Moved particle and acceleration buffer allocation into `simulate()`.
-The buffers are allocated once and reused across all timesteps.
-The interaction kernel and transfer schedule stay the same.
-
-On the 40GB A100, the observed median fell from 115.950 to 112.442 ms,
-a **3.0% reduction (1.031× speedup)** from Opt8. All three runs passed
-against the golden output with zero reported error.
-
-Nsight Systems confirmed that cudaMalloc and cudaFree each fell 
-from 45 calls to 5, while the transfer count stayed at 66.
-The observed unprofiled median improved by 3.0% on the 40GB A100.
-
-## Opt10 — Tune the fused kernel’s block size
-
-Swept 256, 128, and 64 threads per block on the 40GB A100. Median times
-were 114.064, 111.426, and 112.458 ms, respectively. The 128-thread
-configuration had the lowest median in the sweep, 2.3% below the
-256-thread control.
-
-A separate 128-thread rerun measured 111.956 ms, 0.4% below the
-recorded Opt9 median. All timed runs passed against the golden
-output with zero reported error.
-
-## Opt11 — Specialize the fused kernel by output mode
-
-Replaced runtime flags in `compute_interactions` with three compile-time
-variants: acceleration only, potential only, and both. The host selects
-the variant once per launch, allowing each kernel to omit checks and
-arithmetic for outputs it does not compute.
-
-On the 40GB A100, median simulation time fell from 111.956 to 103.475 ms,
-a **7.6% reduction (1.082× speedup)** from Opt10. All three timed runs
-passed against the golden output with zero reported error.
-
-## Opt12 — Coalesce particle loads with a structure of arrays
-
-Packed positions and masses into contiguous x, y, z, and mass arrays
-so neighboring threads load neighboring values when filling shared
-memory. Potential energy uses a separate output array, so the host
-copies back only that field for the energy sum.
-
-On the 40GB A100, median simulation time fell from 103.475 to 99.973 ms,
-a **3.4% reduction (1.035× speedup)** from Opt11. All three runs passed
-against the golden output with zero reported error.
-
-In the Nsight traces, combined interaction kernel time fell 16.9%
-and GPU transfer time fell 64.1%, with the same 66 copies.
-The separate unprofiled benchmark improved 3.4%.
-
-
+1. In Colab, record the assigned GPU model with
+   `nvidia-smi --query-gpu=name,memory.total --format=csv`.
+   Use the same runtime for both versions when measuring a change.
+2. From `nbody/`, check out the preceding version and run
+   `python profile_nbody.py PREV PREV_MEDIAN_MS /tmp/nbody-prev.json`.
+   Supply its unprofiled median for the same GPU model.
+3. Apply the change and run
+   `python benchmark_nbody.py NEXT /tmp/nbody-prev.json`.
+   The script builds the code, verifies all three runs against the
+   supplied golden output, and prints a journal row.
+4. Profile the candidate separately. Compare absolute GPU kernel and
+   transfer times, CUDA API call counts, and the unprofiled simulation
+   median. Use Git history to inspect the source diff between versions.
