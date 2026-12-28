@@ -19,13 +19,15 @@ struct Particle {
     int id;
 };
 
-constexpr int LANES_PER_TARGET = 4;
+constexpr int LANES_PER_TARGET = 8;
 static_assert(THREADS_PER_BLOCK % 32 == 0,
               "The full-warp shuffle mask requires complete warps.");
 
 __device__ __forceinline__ double sum_target_lanes(double value) {
-    value += __shfl_down_sync(0xffffffffu, value, 2, LANES_PER_TARGET);
-    value += __shfl_down_sync(0xffffffffu, value, 1, LANES_PER_TARGET);
+    #pragma unroll
+    for (int delta = LANES_PER_TARGET / 2; delta > 0; delta /= 2) {
+        value += __shfl_down_sync(0xffffffffu, value, delta, LANES_PER_TARGET);
+    }
     return value;
 }
 

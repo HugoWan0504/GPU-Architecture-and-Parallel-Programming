@@ -25,6 +25,7 @@ trace on the indicated GPU model.
 | Opt13 (reverted) | 40GB | 124.416, 114.106, 106.979 | 114.106 | 7.785× | `compute_interactions` | 100.0% |
 | Opt14 | 40GB | 99.466, 94.553, 94.620 | 94.620 | 9.388× | `compute_interactions` | 100.0% |
 | Opt15 | 40GB | 47.461, 45.059, 44.975 | 45.059 | 19.715× | `compute_interactions` | 100.0% |
+| Opt16 | 40GB | 46.143, 42.949, 42.902 | 42.949 | 20.683× | `compute_interactions` | 100.0% |
 
 **Correctness.** Every timed run passed the supplied golden-output check.
 The 1,025-body case passed with zero reported error for Opt1 against
@@ -108,6 +109,13 @@ Baseline and for Opt2 against Opt1.
   from 94.620 to 45.059 ms, a 52.4% reduction (2.100× speedup) from Opt14.
   All three runs passed with a maximum relative error of 1.086e-6
   against the 1e-3 tolerance.
+
+- **Opt16 · Tune the reduction group to eight lanes.** Increased the
+  group from four to eight lanes per target and generalized the shuffle
+  reduction to use the configured width. This reduces the source work
+  per lane and adds one shuffle step. At 16,384 bodies, the median fell
+  from 45.059 to 42.949 ms (4.7%, 1.049× over Opt15). All three runs
+  passed with a maximum relative error of 1.086e-6.
 
 ## Reproduce a comparison
 
