@@ -24,6 +24,7 @@ trace on the indicated GPU model.
 | Opt12 | 40GB | 105.731, 99.237, 99.973 | 99.973 | 8.886× | `compute_interactions` | 100.0% |
 | Opt13 (reverted) | 40GB | 124.416, 114.106, 106.979 | 114.106 | 7.785× | `compute_interactions` | 100.0% |
 | Opt14 | 40GB | 99.466, 94.553, 94.620 | 94.620 | 9.388× | `compute_interactions` | 100.0% |
+| Opt15 | 40GB | 47.461, 45.059, 44.975 | 45.059 | 19.715× | `compute_interactions` | 100.0% |
 
 **Correctness.** Every timed run passed the supplied golden-output check.
 The 1,025-body case passed with zero reported error for Opt1 against
@@ -98,6 +99,14 @@ Baseline and for Opt2 against Opt1.
   masses, and accumulators in FP64. On the 40GB A100, the median fell
   from 99.973 to 94.620 ms (5.4%, 1.057× over Opt12). All three
   16,384-body runs passed with a maximum relative error of 1.086e-6
+  against the 1e-3 tolerance.
+
+- **Opt15 · Cooperate across four lanes per target.** Split each target’s
+  source interactions across four CUDA lanes, then combine their partial
+  acceleration and potential sums with a two-step shuffle reduction.
+  At 16,384 bodies, the grid grew from 128 to 512 blocks. The median fell
+  from 94.620 to 45.059 ms, a 52.4% reduction (2.100× speedup) from Opt14.
+  All three runs passed with a maximum relative error of 1.086e-6
   against the 1e-3 tolerance.
 
 ## Reproduce a comparison

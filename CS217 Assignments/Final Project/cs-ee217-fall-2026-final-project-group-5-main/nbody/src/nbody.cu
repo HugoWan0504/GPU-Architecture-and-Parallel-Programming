@@ -19,6 +19,16 @@ struct Particle {
     int id;
 };
 
+constexpr int LANES_PER_TARGET = 4;
+static_assert(THREADS_PER_BLOCK % 32 == 0,
+              "The full-warp shuffle mask requires complete warps.");
+
+__device__ __forceinline__ double sum_target_lanes(double value) {
+    value += __shfl_down_sync(0xffffffffu, value, 2, LANES_PER_TARGET);
+    value += __shfl_down_sync(0xffffffffu, value, 1, LANES_PER_TARGET);
+    return value;
+}
+
 template <bool need_acc, bool need_potential>
 __global__ void compute_interactions(double* particle_data, double* acc, int n,
                                      double G, double eps) {
@@ -28,7 +38,9 @@ __global__ void compute_interactions(double* particle_data, double* acc, int n,
     __shared__ double source_mass[THREADS_PER_BLOCK];
 
     const int lane = threadIdx.x;
-    const int i = blockIdx.x * blockDim.x + lane;
+    const int group_lane = lane % LANES_PER_TARGET;
+    const int i = blockIdx.x * (THREADS_PER_BLOCK / LANES_PER_TARGET)
+                + lane / LANES_PER_TARGET;
     const bool active = i < n;
 
     double target_x = 0.0, target_y = 0.0, target_z = 0.0;
@@ -57,7 +69,8 @@ __global__ void compute_interactions(double* particle_data, double* acc, int n,
         __syncthreads();
 
         if (active) {
-            for (int offset = 0; offset < tile_count; ++offset) {
+            for (int offset = group_lane; offset < tile_count;
+                 offset += LANES_PER_TARGET) {
                 if (base + offset == i) {
                     continue;
                 }
@@ -83,10 +96,20 @@ __global__ void compute_interactions(double* particle_data, double* acc, int n,
         __syncthreads();
     }
 
-    if (active && need_potential) {
+    // Every lane reaches the shuffle, even for out-of-range targets.
+    if constexpr (need_potential) {
+        potential = sum_target_lanes(potential);
+    }
+    if constexpr (need_acc) {
+        ax = sum_target_lanes(ax);
+        ay = sum_target_lanes(ay);
+        az = sum_target_lanes(az);
+    }
+
+    if (active && group_lane == 0 && need_potential) {
         particle_data[4 * n + i] = potential;
     }
-    if (active && need_acc) {
+    if (active && group_lane == 0 && need_acc) {
         acc[3 * i + 0] = ax;
         acc[3 * i + 1] = ay;
         acc[3 * i + 2] = az;
@@ -113,7 +136,8 @@ static void update_interactions(std::vector<Particle>& particles,
     CUDA_CHECK(cudaMemcpy(d_particles, packed.data(), 4 * n * sizeof(double),
                           cudaMemcpyHostToDevice));
 
-    const int blocks = (n + THREADS_PER_BLOCK - 1) / THREADS_PER_BLOCK;
+    constexpr int targets_per_block = THREADS_PER_BLOCK / LANES_PER_TARGET;
+    const int blocks = (n + targets_per_block - 1) / targets_per_block;
     if (need_acc && need_potential) {
         compute_interactions<true, true><<<blocks, THREADS_PER_BLOCK>>>(
             d_particles, d_acc, n, G, eps);
