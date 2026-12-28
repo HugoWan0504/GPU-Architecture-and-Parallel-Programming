@@ -23,6 +23,7 @@ trace on the indicated GPU model.
 | Opt11 | 40GB | 114.284, 102.842, 103.475 | 103.475 | 8.585× | `compute_interactions` | 100.0% |
 | Opt12 | 40GB | 105.731, 99.237, 99.973 | 99.973 | 8.886× | `compute_interactions` | 100.0% |
 | Opt13 (reverted) | 40GB | 124.416, 114.106, 106.979 | 114.106 | 7.785× | `compute_interactions` | 100.0% |
+| Opt14 | 40GB | 99.466, 94.553, 94.620 | 94.620 | 9.388× | `compute_interactions` | 100.0% |
 
 **Correctness.** Every timed run passed the supplied golden-output check.
 The 1,025-body case passed with zero reported error for Opt1 against
@@ -90,6 +91,14 @@ Baseline and for Opt2 against Opt1.
   partial tiles and unroll the full-tile loop by four. All runs
   passed, but the median rose 14.1% from Opt12. Restored Opt12
   and rebuilt before continuing.
+
+- **Opt14 · Use mixed precision for pairwise geometry.** Compute
+  coordinate differences from FP64 positions, then use FP32 for the
+  squared distance and reciprocal square root. Keep particle state,
+  masses, and accumulators in FP64. On the 40GB A100, the median fell
+  from 99.973 to 94.620 ms (5.4%, 1.057× over Opt12). All three
+  16,384-body runs passed with a maximum relative error of 1.086e-6
+  against the 1e-3 tolerance.
 
 ## Reproduce a comparison
 

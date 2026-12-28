@@ -62,11 +62,12 @@ __global__ void compute_interactions(double* particle_data, double* acc, int n,
                     continue;
                 }
 
-                double dx = source_x[offset] - target_x;
-                double dy = source_y[offset] - target_y;
-                double dz = source_z[offset] - target_z;
-                double dist2 = dx * dx + dy * dy + dz * dz + eps * eps;
-                const double inv_dist = 1.0 / sqrt(dist2);
+                const float dx = static_cast<float>(source_x[offset] - target_x);
+                const float dy = static_cast<float>(source_y[offset] - target_y);
+                const float dz = static_cast<float>(source_z[offset] - target_z);
+                const float softening2 = static_cast<float>(eps * eps);
+                const float dist2 = dx * dx + dy * dy + dz * dz + softening2;
+                const double inv_dist = static_cast<double>(1.0f / sqrtf(dist2));
                 if constexpr (need_potential) {
                     potential += -G * target_mass * source_mass[offset] * inv_dist;
                 }
