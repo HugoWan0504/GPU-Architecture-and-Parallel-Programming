@@ -54,13 +54,23 @@ def main():
         )
 
     print(summary, end="")
-    kernels = {
-        name: {"share": float(share), "total_ns": int(total.replace(",", ""))}
-        for share, total, name in re.findall(
-            r"^[ \t]*(\d+\.\d+)\s+([\d,]+)(?:\s+[\d,.]+){6}\s+(\w+)\(",
-            summary, re.MULTILINE,
-        )
-    }
+    kernel_summary = summary.split("** CUDA GPU Kernel Summary", 1)[-1]
+    kernel_summary = kernel_summary.split("** CUDA GPU MemOps Summary", 1)[0]
+    kernel_summary = kernel_summary.split("** CUDA API Summary", 1)[0]
+    kernels = {}
+    row_pattern = (
+        r"^[ \t]*[\d.]+[ \t]+([\d,]+)"
+        r"(?:[ \t]+[\d,.]+){6}[ \t]+"
+        r"(?:void[ \t]+)?(\w+)[ \t]*(?:<.*>)?[ \t]*\("
+    )
+    for total, name in re.findall(row_pattern, kernel_summary, re.MULTILINE):
+        entry = kernels.setdefault(name, {"share": 0.0, "total_ns": 0})
+        entry["total_ns"] += int(total.replace(",", ""))
+
+    all_kernel_ns = sum(entry["total_ns"] for entry in kernels.values())
+    if all_kernel_ns:
+        for entry in kernels.values():
+            entry["share"] = 100 * entry["total_ns"] / all_kernel_ns
     if not kernels:
         raise RuntimeError("Could not read kernel rows from the Nsight summary.")
     largest = max(kernels, key=lambda name: kernels[name]["total_ns"])

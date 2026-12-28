@@ -20,6 +20,7 @@ Nsight Systems GPU Kernel Summary on the same GPU model.
 | Opt9 | 40GB | 136.019, 112.442, 112.280 | 112.442 | 7.900× | Device buffer allocation | — |
 | Opt10 | 40GB | 114.436, 111.956, 110.878 | 111.956 | 7.935× | `compute_interactions` | 100.0% |
 | Opt11 | 40GB | 114.284, 102.842, 103.475 | 103.475 | 8.585× | `compute_interactions` | 100.0% |
+| Opt12 | 40GB | 105.731, 99.237, 99.973 | 99.973 | 8.886× | `compute_interactions` | 100.0% |
 
 **Correctness.** Every timed run passed against the supplied golden output.
 The 1,025-body check also passed with zero reported error for Opt1 against
@@ -132,3 +133,20 @@ arithmetic for outputs it does not compute.
 On the 40GB A100, median simulation time fell from 111.956 to 103.475 ms,
 a **7.6% reduction (1.082× speedup)** from Opt10. All three timed runs
 passed against the golden output with zero reported error.
+
+## Opt12 — Coalesce particle loads with a structure of arrays
+
+Packed positions and masses into contiguous x, y, z, and mass arrays
+so neighboring threads load neighboring values when filling shared
+memory. Potential energy uses a separate output array, so the host
+copies back only that field for the energy sum.
+
+On the 40GB A100, median simulation time fell from 103.475 to 99.973 ms,
+a **3.4% reduction (1.035× speedup)** from Opt11. All three runs passed
+against the golden output with zero reported error.
+
+In the Nsight traces, combined interaction kernel time fell 16.9%
+and GPU transfer time fell 64.1%, with the same 66 copies.
+The separate unprofiled benchmark improved 3.4%.
+
+

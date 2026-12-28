@@ -20,7 +20,7 @@ struct Particle {
 };
 
 template <bool need_acc, bool need_potential>
-__global__ void compute_interactions(Particle* particles, double* acc, int n,
+__global__ void compute_interactions(double* particle_data, double* acc, int n,
                                      double G, double eps) {
     __shared__ double source_x[THREADS_PER_BLOCK];
     __shared__ double source_y[THREADS_PER_BLOCK];
@@ -33,14 +33,14 @@ __global__ void compute_interactions(Particle* particles, double* acc, int n,
 
     double target_x = 0.0, target_y = 0.0, target_z = 0.0;
     if (active) {
-        target_x = particles[i].pos[0];
-        target_y = particles[i].pos[1];
-        target_z = particles[i].pos[2];
+        target_x = particle_data[0 * n + i];
+        target_y = particle_data[1 * n + i];
+        target_z = particle_data[2 * n + i];
     }
 
     double ax = 0.0, ay = 0.0, az = 0.0;
     double potential = 0.0;
-    const double target_mass = active && need_potential ? particles[i].mass : 0.0;
+    const double target_mass = active && need_potential ? particle_data[3 * n + i] : 0.0;
 
     for (int base = 0; base < n; base += THREADS_PER_BLOCK) {
         const int remaining = n - base;
@@ -48,11 +48,11 @@ __global__ void compute_interactions(Particle* particles, double* acc, int n,
                              ? remaining : THREADS_PER_BLOCK;
 
         if (lane < tile_count) {
-            const Particle& particle = particles[base + lane];
-            source_x[lane] = particle.pos[0];
-            source_y[lane] = particle.pos[1];
-            source_z[lane] = particle.pos[2];
-            source_mass[lane] = particle.mass;
+            const int j = base + lane;
+            source_x[lane] = particle_data[j];
+            source_y[lane] = particle_data[n + j];
+            source_z[lane] = particle_data[2 * n + j];
+            source_mass[lane] = particle_data[3 * n + j];
         }
         __syncthreads();
 
@@ -83,7 +83,7 @@ __global__ void compute_interactions(Particle* particles, double* acc, int n,
     }
 
     if (active && need_potential) {
-        particles[i].potential = potential;
+        particle_data[4 * n + i] = potential;
     }
     if (active && need_acc) {
         acc[3 * i + 0] = ax;
@@ -95,13 +95,21 @@ __global__ void compute_interactions(Particle* particles, double* acc, int n,
 static void update_interactions(std::vector<Particle>& particles,
                                 std::vector<double>& acc, double G, double eps,
                                 bool need_acc, bool need_potential,
-                                Particle* d_particles, double* d_acc) {
+                                double* d_particles, double* d_acc,
+                                std::vector<double>& packed) {
     const int n = static_cast<int>(particles.size());
     if (n == 0) {
         return;
     }
 
-    CUDA_CHECK(cudaMemcpy(d_particles, particles.data(), n * sizeof(Particle),
+    for (int i = 0; i < n; ++i) {
+        const Particle& particle = particles[i];
+        packed[i] = particle.pos[0];
+        packed[n + i] = particle.pos[1];
+        packed[2 * n + i] = particle.pos[2];
+        packed[3 * n + i] = particle.mass;
+    }
+    CUDA_CHECK(cudaMemcpy(d_particles, packed.data(), 4 * n * sizeof(double),
                           cudaMemcpyHostToDevice));
 
     const int blocks = (n + THREADS_PER_BLOCK - 1) / THREADS_PER_BLOCK;
@@ -122,8 +130,11 @@ static void update_interactions(std::vector<Particle>& particles,
                               cudaMemcpyDeviceToHost));
     }
     if (need_potential) {
-        CUDA_CHECK(cudaMemcpy(particles.data(), d_particles, n * sizeof(Particle),
-                              cudaMemcpyDeviceToHost));
+        CUDA_CHECK(cudaMemcpy(packed.data(), d_particles + 4 * n,
+                              n * sizeof(double), cudaMemcpyDeviceToHost));
+        for (int i = 0; i < n; ++i) {
+            particles[i].potential = packed[i];
+        }
     }
 }
 
@@ -162,12 +173,14 @@ void simulate(const SimParams& p, const Body* in, Body* out, Energy* e) {
     }
 
     double kinetic = 0.0, potential = 0.0;
-    Particle* d_particles = nullptr;
+    std::vector<double> packed;
+    double* d_particles = nullptr;
     double* d_acc = nullptr;
     if (p.steps > 0 && n > 0) {
-        CUDA_CHECK(cudaMalloc(&d_particles, n * sizeof(Particle)));
+        packed.resize(4 * static_cast<size_t>(n));
+        CUDA_CHECK(cudaMalloc(&d_particles, 5 * n * sizeof(double)));
         CUDA_CHECK(cudaMalloc(&d_acc, 3 * n * sizeof(double)));
-        update_interactions(particles, acc, G, eps, true, false, d_particles, d_acc);
+        update_interactions(particles, acc, G, eps, true, false, d_particles, d_acc, packed);
     }
     for (int step = 0; step < p.steps; step++) {
 
@@ -180,7 +193,7 @@ void simulate(const SimParams& p, const Body* in, Body* out, Energy* e) {
 
         const bool has_next_step = step + 1 < p.steps;
         update_interactions(particles, acc, G, eps, has_next_step, true,
-                            d_particles, d_acc);
+                            d_particles, d_acc, packed);
         sum_energy(particles, &kinetic, &potential);
         fprintf(stderr, "step %d: kinetic %.9e potential %.9e total %.9e\n", step + 1, kinetic,
                 potential, kinetic + potential);
